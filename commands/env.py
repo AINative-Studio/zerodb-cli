@@ -27,7 +27,11 @@ ENVIRONMENTS = {
         'description': 'Local development environment'
     },
     'staging': {
-        'api_url': 'https://staging-api.ainative.studio',
+        # Was https://staging-api.ainative.studio, which has never resolved
+        # (NXDOMAIN) — `zerodb env use staging` silently configured a dead host
+        # and every subsequent command failed with a bare connection error.
+        # This is the real staging backend; verified /health returns 200.
+        'api_url': 'https://core-staging-production.up.railway.app',
         'description': 'Staging environment'
     },
     'production': {
