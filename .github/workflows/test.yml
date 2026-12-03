@@ -33,7 +33,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio pytest-mock
+          # click is imported directly by tests/test_sync_apply_enhanced.py
+          # (click.testing.CliRunner) but is not in requirements.txt. It happens
+          # to be installed locally as a transitive dependency of typer, which
+          # is why this passes on a dev machine and failed on a clean runner
+          # with "No module named 'click'" — another collection abort, exactly
+          # the fragility the gate below exists to catch. Declared explicitly
+          # rather than relied on transitively.
+          pip install click pytest pytest-asyncio pytest-mock
 
       - name: Assert the suite actually collects tests
         # Runs BEFORE the suite so a collection abort is reported as its own
