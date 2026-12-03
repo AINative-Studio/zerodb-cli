@@ -1,0 +1,90 @@
+# Test workflow — Refs #3
+#
+# This repo had no .github/workflows at all, so nothing ever ran in CI. That is
+# how `pytest tests/` came to execute 0 of 116 tests, exit 2, and stay that way:
+# one unimportable module aborts collection for the whole suite, and with no CI
+# there was nothing to notice.
+#
+# The important design choice here is the collected-count gate below. A plain
+# `pytest` step would catch that particular failure (it exits 2), but it would
+# NOT catch the more insidious version of the same problem — a run that exits 0
+# while silently collecting far fewer tests than the repo contains. Exit status
+# alone cannot distinguish "all tests passed" from "almost no tests ran".
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          # click is imported directly by tests/test_sync_apply_enhanced.py
+          # (click.testing.CliRunner) but is not in requirements.txt. It happens
+          # to be installed locally as a transitive dependency of typer, which
+          # is why this passes on a dev machine and failed on a clean runner
+          # with "No module named 'click'" — another collection abort, exactly
+          # the fragility the gate below exists to catch. Declared explicitly
+          # rather than relied on transitively.
+          pip install click pytest pytest-asyncio pytest-mock
+
+      - name: Assert the suite actually collects tests
+        # Runs BEFORE the suite so a collection abort is reported as its own
+        # named failure rather than as a generic non-zero exit from pytest.
+        #
+        # --collect-only never executes a test, so this gate is unaffected by
+        # whether tests pass; it fails only when the suite cannot be assembled.
+        # The floor is deliberately well below the current count (~162 excluding
+        # the import guards) so ordinary test churn does not trip it, while any
+        # collapse toward zero does.
+        run: |
+          # Parse pytest's own summary line ("N tests collected") rather than
+          # counting node-id lines: pytest.ini sets `-v` in addopts, which
+          # overrides -q and prints a collection TREE instead of flat node ids,
+          # so a node-id grep silently counts 0 even on a healthy suite.
+          OUTPUT=$(python -m pytest tests/ --collect-only 2>&1 || true)
+          COLLECTED=$(printf '%s\n' "$OUTPUT" | sed -nE 's/.*[^0-9]([0-9]+) tests? collected.*/\1/p' | tail -1)
+          COLLECTED=${COLLECTED:-0}
+          ERRORS=$(printf '%s\n' "$OUTPUT" | sed -nE 's/.*[0-9]+ tests? collected[^0-9]+([0-9]+) error.*/\1/p' | tail -1)
+          ERRORS=${ERRORS:-0}
+          echo "collected tests: $COLLECTED (collection errors: $ERRORS)"
+
+          # BOTH conditions are required, and the error check is the one that
+          # actually catches #3. pytest counts a module it could not import as
+          # an ERROR, not as missing tests — with the #3 defect present it
+          # still reported "162 tests collected / 1 error", which clears any
+          # count-only threshold. But a collection error makes the real run
+          # abort at 0 EXECUTED tests, so an error must be fatal here
+          # regardless of how healthy the count looks.
+          if [ "$ERRORS" -gt 0 ]; then
+            echo "::error::$ERRORS module(s) failed to import during collection."
+            echo "pytest aborts the ENTIRE run on a collection error, so the"
+            echo "suite executes 0 tests even though $COLLECTED were collected."
+            echo "See #3."
+            printf '%s\n' "$OUTPUT" | tail -25
+            exit 1
+          fi
+
+          if [ "$COLLECTED" -lt 100 ]; then
+            echo "::error::Only $COLLECTED tests collected (expected >= 100)."
+            echo "Tests may have been removed, or discovery is misconfigured."
+            printf '%s\n' "$OUTPUT" | tail -25
+            exit 1
+          fi
+
+      - name: Run tests
+        run: python -m pytest tests/
