@@ -35,11 +35,19 @@ try:
         display_results_enhanced
     )
 except ImportError:
+    # sync_planner, sync_executor, conflict_resolver and config live at the
+    # repo ROOT, which the sys.path.insert above makes importable — so dropping
+    # the package prefix is correct for those four.
+    #
+    # sync_enhanced does NOT: it lives inside this same commands/ package, so
+    # it keeps the `commands.` prefix. Importing it bare raised
+    # ModuleNotFoundError, and because an unimportable module aborts pytest
+    # collection, that took the whole 116-test suite to 0 executed. Refs #3
     from sync_planner import SyncPlanner
     from sync_executor import SyncExecutor, SyncExecutionError
     from conflict_resolver import ConflictResolver
     from config import load_config, get_cloud_credentials
-    from sync_enhanced import (
+    from commands.sync_enhanced import (
         show_confirmation_prompt,
         save_sync_history,
         load_plan_by_id,
