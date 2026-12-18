@@ -14,7 +14,7 @@ import typer
 from typing import Optional
 from rich.console import Console
 
-from commands import sync, local, cloud, env, inspect
+from commands import sync, local, cloud, env, inspect, doctor
 
 app = typer.Typer(
     name="zerodb",
@@ -29,6 +29,7 @@ app.add_typer(local.app, name="local", help="Manage local ZeroDB environment")
 app.add_typer(cloud.app, name="cloud", help="Interact with ZeroDB Cloud")
 app.add_typer(env.app, name="env", help="Manage environments")
 app.add_typer(inspect.app, name="inspect", help="Inspect local database state")
+app.add_typer(doctor.app, name="doctor", help="Diagnose key, project, MCP and embeddings")
 
 
 @app.command()
