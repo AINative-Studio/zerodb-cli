@@ -23,7 +23,6 @@ from rich.console import Console
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import commands.sync_enhanced as sync_enhanced
 from commands.sync_enhanced import (
     show_confirmation_prompt,
     save_sync_history,
@@ -37,28 +36,33 @@ from sync_planner import SyncPlan, SyncOperation
 
 @pytest.fixture(autouse=True)
 def isolated_sync_history(tmp_path):
-    """SYNC_HISTORY_FILE (commands/sync_enhanced.py) is a module-level
-    constant derived from CONFIG_DIR once at import time, so none of the
-    usual config-isolation fixtures touch it -- every test in this file
-    that calls save_sync_history() (directly, or via sync_apply_command)
-    was writing straight to the real ~/.zerodb/sync_history.json.
-    Confirmed: test_sync_history_keeps_last_100 alone wrote 150 fake
-    entries into a real user's history file. Patch the module attribute
-    for every test here rather than per-test, so nothing can slip through."""
-    fake_history_file = tmp_path / "sync_history.json"
-    with patch.object(sync_enhanced, "SYNC_HISTORY_FILE", fake_history_file):
-        yield fake_history_file
+    """Refs #11 — SYNC_HISTORY_FILE used to be a module-level constant in
+    commands/sync_enhanced.py, derived from CONFIG_DIR once at import
+    time, so none of the usual config-isolation fixtures touched it --
+    every test in this file that calls save_sync_history() (directly, or
+    via sync_apply_command) was writing straight to the real
+    ~/.zerodb/sync_history.json. Confirmed: test_sync_history_keeps_last_100
+    alone wrote 150 fake entries into a real user's history file.
+
+    #11 fixed the production code to compute the path fresh from
+    config.CONFIG_DIR on every call instead (sync_enhanced._history_file()),
+    so patching config.CONFIG_DIR -- the same thing conftest.py's
+    temp_config_dir/configured_project fixtures already do -- is now
+    sufficient here too."""
+    import config as config_module
+
+    fake_dir = tmp_path / ".zerodb"
+    fake_dir.mkdir(parents=True, exist_ok=True)
+    with patch.object(config_module, "CONFIG_DIR", fake_dir):
+        yield fake_dir / "sync_history.json"
 
 
 @pytest.fixture
 def SYNC_HISTORY_FILE(isolated_sync_history):
     """Back-compat shim: existing tests below reference the bare name
-    SYNC_HISTORY_FILE (imported at module scope originally) to read back
-    what save_sync_history() just wrote. Since save_sync_history() reads
-    sync_enhanced's module attribute (now patched to tmp_path by the
-    fixture above) at call time, exposing that same patched path under
-    this fixture name keeps those tests working without touching each one
-    individually."""
+    SYNC_HISTORY_FILE to read back what save_sync_history() just wrote.
+    Exposes the same tmp_path the autouse fixture above pointed
+    config.CONFIG_DIR at, under the name those tests already use."""
     return isolated_sync_history
 
 
