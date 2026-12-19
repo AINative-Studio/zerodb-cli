@@ -169,7 +169,10 @@ class TestNotAuthenticated:
 
     def test_cloud_login_invalid_credentials(self, cli_runner):
         """Should handle invalid login credentials"""
-        with patch('commands.cloud.httpx.post') as mock_post:
+        # commands/cloud.py uses `requests`, not httpx -- patching
+        # commands.cloud.httpx (which doesn't exist there) raised
+        # AttributeError before this call was ever exercised.
+        with patch('commands.cloud.requests.post') as mock_post:
             mock_post.return_value = Mock(
                 status_code=401,
                 json=lambda: {'detail': 'Invalid credentials'}

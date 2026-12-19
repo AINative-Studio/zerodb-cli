@@ -13,6 +13,7 @@ Tests all new features:
 """
 import pytest
 import json
+import typer
 from pathlib import Path
 from unittest.mock import Mock, patch, MagicMock
 from click.testing import CliRunner
@@ -22,16 +23,43 @@ from rich.console import Console
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+import commands.sync_enhanced as sync_enhanced
 from commands.sync_enhanced import (
     show_confirmation_prompt,
     save_sync_history,
     load_plan_by_id,
     display_results_enhanced,
     display_plan_enhanced,
-    SYNC_HISTORY_FILE
 )
 from commands.sync_apply_enhanced import sync_apply_command
 from sync_planner import SyncPlan, SyncOperation
+
+
+@pytest.fixture(autouse=True)
+def isolated_sync_history(tmp_path):
+    """SYNC_HISTORY_FILE (commands/sync_enhanced.py) is a module-level
+    constant derived from CONFIG_DIR once at import time, so none of the
+    usual config-isolation fixtures touch it -- every test in this file
+    that calls save_sync_history() (directly, or via sync_apply_command)
+    was writing straight to the real ~/.zerodb/sync_history.json.
+    Confirmed: test_sync_history_keeps_last_100 alone wrote 150 fake
+    entries into a real user's history file. Patch the module attribute
+    for every test here rather than per-test, so nothing can slip through."""
+    fake_history_file = tmp_path / "sync_history.json"
+    with patch.object(sync_enhanced, "SYNC_HISTORY_FILE", fake_history_file):
+        yield fake_history_file
+
+
+@pytest.fixture
+def SYNC_HISTORY_FILE(isolated_sync_history):
+    """Back-compat shim: existing tests below reference the bare name
+    SYNC_HISTORY_FILE (imported at module scope originally) to read back
+    what save_sync_history() just wrote. Since save_sync_history() reads
+    sync_enhanced's module attribute (now patched to tmp_path by the
+    fixture above) at call time, exposing that same patched path under
+    this fixture name keeps those tests working without touching each one
+    individually."""
+    return isolated_sync_history
 
 
 class TestConfirmationPrompt:
@@ -70,17 +98,14 @@ class TestConfirmationPrompt:
 class TestSyncHistory:
     """Test sync history tracking"""
 
-    def setup_method(self):
-        """Clean up history file before each test"""
-        if SYNC_HISTORY_FILE.exists():
-            SYNC_HISTORY_FILE.unlink()
+    # No setup_method/teardown_method needed: the isolated_sync_history
+    # fixture (autouse, module-level above) gives every test its own fresh
+    # tmp_path file, so there's nothing shared across tests to clean up --
+    # this used to delete the real ~/.zerodb/sync_history.json before/after
+    # every test in this class, which only "worked" because it was deleting
+    # whatever it had itself just overwritten moments earlier.
 
-    def teardown_method(self):
-        """Clean up after tests"""
-        if SYNC_HISTORY_FILE.exists():
-            SYNC_HISTORY_FILE.unlink()
-
-    def test_save_sync_history_success(self):
+    def test_save_sync_history_success(self, SYNC_HISTORY_FILE):
         """Test saving successful sync to history"""
         plan = SyncPlan(direction='push', mode='incremental')
         plan.operations = [
@@ -116,7 +141,7 @@ class TestSyncHistory:
         assert entry['failed'] == 0
         assert entry['execution_time_seconds'] == 5.5
 
-    def test_save_sync_history_failure(self):
+    def test_save_sync_history_failure(self, SYNC_HISTORY_FILE):
         """Test saving failed sync to history"""
         plan = SyncPlan(direction='pull', mode='incremental')
         plan.operations = [
@@ -141,7 +166,7 @@ class TestSyncHistory:
         assert len(history[0]['errors']) == 1
         assert 'Network timeout' in history[0]['errors'][0]['error']
 
-    def test_sync_history_keeps_last_100(self):
+    def test_sync_history_keeps_last_100(self, SYNC_HISTORY_FILE):
         """Test that history only keeps last 100 entries"""
         plan = SyncPlan(direction='push', mode='incremental')
         result = {
@@ -297,10 +322,14 @@ class TestSyncApplyCommand:
         """Test sync apply fails if no project linked"""
         mock_config.return_value = {'project_id': None}
 
-        with pytest.raises(SystemExit) as exc_info:
+        # sync_apply_command is called directly here, not through CliRunner,
+        # so the raw typer.Exit propagates -- Click only converts it to
+        # SystemExit inside its own main()/invoke() dispatch loop, and
+        # typer.Exit is not itself a SystemExit subclass in this version.
+        with pytest.raises(typer.Exit) as exc_info:
             sync_apply_command(auto_approve=True, direction='push')
 
-        assert exc_info.value.code == 1
+        assert exc_info.value.exit_code == 1
 
     @patch('commands.sync_apply_enhanced.load_config')
     @patch('commands.sync_apply_enhanced.get_cloud_credentials')
@@ -309,10 +338,10 @@ class TestSyncApplyCommand:
         mock_config.return_value = {'project_id': 'test_project'}
         mock_creds.return_value = None
 
-        with pytest.raises(SystemExit) as exc_info:
+        with pytest.raises(typer.Exit) as exc_info:
             sync_apply_command(auto_approve=True, direction='push')
 
-        assert exc_info.value.code == 1
+        assert exc_info.value.exit_code == 1
 
     def test_sync_apply_invalid_direction(self):
         """Test sync apply fails with invalid direction"""
@@ -322,13 +351,13 @@ class TestSyncApplyCommand:
             with patch('commands.sync_apply_enhanced.get_cloud_credentials') as mock_creds:
                 mock_creds.return_value = {'access_token': 'token'}
 
-                with pytest.raises(SystemExit) as exc_info:
+                with pytest.raises(typer.Exit) as exc_info:
                     sync_apply_command(
                         auto_approve=True,
                         direction='invalid_direction'
                     )
 
-                assert exc_info.value.code == 1
+                assert exc_info.value.exit_code == 1
 
 
 class TestErrorHandling:
@@ -351,14 +380,20 @@ class TestErrorHandling:
         mock_planner_instance.generate_plan.return_value = plan
         mock_planner.return_value = mock_planner_instance
 
-        # Make executor raise an error
+        # Make executor raise an error. SyncExecutionError lives in the
+        # top-level sync_executor module, not commands.sync_executor (that
+        # module doesn't exist) -- commands/sync_apply_enhanced.py imports
+        # it the same way (`from sync_executor import ...`).
         mock_executor_instance = Mock()
-        from commands.sync_executor import SyncExecutionError
+        from sync_executor import SyncExecutionError
         mock_executor_instance.execute_plan.side_effect = SyncExecutionError("Test error")
         mock_executor.return_value = mock_executor_instance
 
-        # Execute with rollback enabled
-        with pytest.raises(SystemExit):
+        # Execute with rollback enabled. Same typer.Exit-vs-SystemExit gap
+        # as the three tests above: called directly, not via CliRunner.
+        # (SYNC_HISTORY_FILE is already redirected to tmp_path by the
+        # module's autouse isolated_sync_history fixture.)
+        with pytest.raises(typer.Exit):
             sync_apply_command(
                 auto_approve=True,
                 direction='push',

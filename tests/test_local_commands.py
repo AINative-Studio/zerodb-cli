@@ -194,10 +194,18 @@ class TestDockerComposeIntegration:
 
             result = runner.invoke(app, ['up'])
 
-            # Verify cwd is set to zerodb-local directory
+            # Verify cwd matches the real PROJECT_ROOT the command computes
+            # (commands/local.py: Path(__file__).parent.parent.parent).
+            # Asserting a literal "zerodb-local" substring assumed the repo
+            # checkout directory is always named that -- true on some dev
+            # machines by coincidence, false on CI (checkouts land at e.g.
+            # /home/runner/work/zerodb-cli/zerodb-cli) and false in any
+            # worktree/scratch clone, which is exactly the gap that made
+            # this fail in CI while passing locally for whoever wrote it.
+            from commands.local import PROJECT_ROOT
             call_kwargs = mock_run.call_args[1]
             if 'cwd' in call_kwargs:
-                assert 'zerodb-local' in call_kwargs['cwd']
+                assert call_kwargs['cwd'] == str(PROJECT_ROOT)
 
     def test_docker_compose_file_specified(self):
         """Should use the correct docker-compose.yml file"""

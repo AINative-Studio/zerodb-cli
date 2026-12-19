@@ -20,6 +20,8 @@ from commands.local import app as local_app
 from commands.sync import app as sync_app
 from commands.inspect import app as inspect_app
 
+from conftest import strip_ansi
+
 
 @pytest.mark.integration
 class TestLocalEnvironmentIntegration:
@@ -121,10 +123,13 @@ class TestLocalEnvironmentIntegration:
     def test_rollback_on_error(self, cli_runner):
         """Should rollback changes when command fails"""
         with patch('commands.local.subprocess.run') as mock_run:
-            # First call succeeds (docker check)
-            # Second call fails (docker-compose up)
+            # check_docker_installed is patched separately below and never
+            # calls subprocess.run in that case, so the only subprocess.run
+            # call local_up actually makes is run_docker_compose's -- a
+            # leading side_effect entry for "the docker check" was dead
+            # (consumed by nothing), which meant the real
+            # CalledProcessError after it was never reached either.
             mock_run.side_effect = [
-                Mock(returncode=0),  # Docker check
                 subprocess.CalledProcessError(1, 'docker-compose up', stderr='Error')
             ]
 
@@ -447,8 +452,11 @@ class TestAPIIntegration:
             result = cli_runner.invoke(inspect_app, ['health', '--json'])
             assert result.exit_code == 0
 
-            # Should be valid JSON
+            # Should be valid JSON. strip_ansi first: CI's FORCE_COLOR makes
+            # Rich wrap --json output in color codes even though this is
+            # meant to be machine-parseable, which otherwise breaks the
+            # parse here with no real content problem.
             try:
-                json.loads(result.stdout)
+                json.loads(strip_ansi(result.stdout))
             except json.JSONDecodeError:
                 pytest.fail("Output is not valid JSON")

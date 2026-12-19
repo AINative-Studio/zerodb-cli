@@ -18,6 +18,8 @@ from commands.sync import app as sync_app
 from commands.inspect import app as inspect_app
 from commands.cloud import app as cloud_app
 
+from conftest import strip_ansi
+
 
 @pytest.mark.unit
 class TestLocalCommandCoverage:
@@ -86,6 +88,7 @@ class TestSyncCommandCoverage:
         result = cli_runner.invoke(sync_app, ['plan', '--help'])
 
         assert result.exit_code == 0
+        output = strip_ansi(result.stdout)
 
         # Verify key options (adjusted for actual implementation)
         expected_options = [
@@ -96,13 +99,14 @@ class TestSyncCommandCoverage:
         ]
 
         for opt in expected_options:
-            assert opt in result.stdout, f"Option '{opt}' not found in plan help"
+            assert opt in output, f"Option '{opt}' not found in plan help"
 
     def test_apply_command_has_all_options(self, cli_runner):
         """Should expose all apply command options"""
         result = cli_runner.invoke(sync_app, ['apply', '--help'])
 
         assert result.exit_code == 0
+        output = strip_ansi(result.stdout)
 
         # Verify key options (adjusted for actual implementation)
         # Note: apply command doesn't have --format, only plan does
@@ -113,7 +117,7 @@ class TestSyncCommandCoverage:
         ]
 
         for opt in expected_options:
-            assert opt in result.stdout, f"Option '{opt}' not found in apply help"
+            assert opt in output, f"Option '{opt}' not found in apply help"
 
 
 @pytest.mark.unit
@@ -155,7 +159,7 @@ class TestInspectCommandCoverage:
         for cmd in commands:
             result = cli_runner.invoke(inspect_app, [cmd, '--help'])
             assert result.exit_code == 0
-            assert '--json' in result.stdout, f"Command '{cmd}' missing --json flag"
+            assert '--json' in strip_ansi(result.stdout), f"Command '{cmd}' missing --json flag"
 
 
 @pytest.mark.unit
@@ -184,8 +188,9 @@ class TestCloudCommandCoverage:
         result = cli_runner.invoke(cloud_app, ['login', '--help'])
 
         assert result.exit_code == 0
-        assert '--username' in result.stdout or '--email' in result.stdout
-        assert '--password' in result.stdout or 'password' in result.stdout.lower()
+        output = strip_ansi(result.stdout)
+        assert '--username' in output or '--email' in output
+        assert '--password' in output or 'password' in output.lower()
 
 
 @pytest.mark.unit
@@ -295,9 +300,14 @@ class TestErrorMessageQuality:
         # Sync commands require config
         result = cli_runner.invoke(sync_app, ['plan'])
 
-        # Should either succeed (with mocked config) or fail with clear message
+        # Should either succeed (with mocked config) or fail with a clear
+        # message. The real message when nothing is linked is "No project
+        # linked" (commands/sync.py) -- "linked" belongs in this list
+        # alongside "config"/"not found" for the same reason those are
+        # here: it names what's actually missing, not a generic failure.
         if result.exit_code != 0:
-            assert 'config' in result.stdout.lower() or 'not found' in result.stdout.lower()
+            output = strip_ansi(result.stdout).lower()
+            assert 'config' in output or 'not found' in output or 'linked' in output
 
     def test_docker_not_running_shows_helpful_message(self, cli_runner):
         """Should show actionable message when Docker not running"""

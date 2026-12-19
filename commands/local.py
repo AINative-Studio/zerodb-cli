@@ -31,7 +31,11 @@ def check_docker_installed() -> bool:
             timeout=5
         )
         return result.returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (FileNotFoundError, subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        # CalledProcessError can't come from the call above (no check=True,
+        # so a non-zero exit is a CompletedProcess, not an exception) but a
+        # permission-denied Docker daemon socket is a real failure mode
+        # worth not crashing on with a raw traceback if that ever changes.
         return False
 
 
