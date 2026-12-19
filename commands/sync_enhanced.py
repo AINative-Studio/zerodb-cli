@@ -18,13 +18,21 @@ from rich.table import Table
 
 try:
     from ..sync_planner import SyncPlan
-    from ..config import CONFIG_DIR
+    from .. import config
 except ImportError:
     from sync_planner import SyncPlan
-    from config import CONFIG_DIR
+    import config
 
 console = Console()
-SYNC_HISTORY_FILE = Path(CONFIG_DIR) / "sync_history.json"
+
+
+def _history_file() -> Path:
+    """Refs #11 — SYNC_HISTORY_FILE used to be a module-level constant
+    derived from CONFIG_DIR once at import time, so patching
+    config.CONFIG_DIR (what every config-isolation fixture does) had no
+    effect on it: this function reads config.CONFIG_DIR fresh on every
+    call instead, so those fixtures actually isolate this module too."""
+    return Path(config.CONFIG_DIR) / "sync_history.json"
 
 
 def show_confirmation_prompt(plan: SyncPlan, direction: str):
@@ -69,14 +77,16 @@ def save_sync_history(plan: SyncPlan, result: Dict[str, Any], execution_time: fl
         execution_time: Time taken in seconds
         direction: Sync direction
     """
+    history_file = _history_file()
+
     # Ensure config directory exists
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    history_file.parent.mkdir(parents=True, exist_ok=True)
 
     # Load existing history
     history = []
-    if SYNC_HISTORY_FILE.exists():
+    if history_file.exists():
         try:
-            with open(SYNC_HISTORY_FILE, 'r') as f:
+            with open(history_file, 'r') as f:
                 history = json.load(f)
         except (json.JSONDecodeError, IOError):
             history = []
@@ -101,10 +111,10 @@ def save_sync_history(plan: SyncPlan, result: Dict[str, Any], execution_time: fl
     history = history[:100]
 
     # Save
-    with open(SYNC_HISTORY_FILE, 'w') as f:
+    with open(history_file, 'w') as f:
         json.dump(history, f, indent=2)
 
-    console.print(f"[dim]Sync history saved to {SYNC_HISTORY_FILE}[/dim]")
+    console.print(f"[dim]Sync history saved to {history_file}[/dim]")
 
 
 def load_plan_by_id(plan_id: str) -> Optional[SyncPlan]:
