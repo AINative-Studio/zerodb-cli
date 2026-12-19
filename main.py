@@ -35,7 +35,9 @@ app.add_typer(doctor.app, name="doctor", help="Diagnose key, project, MCP and em
 @app.command()
 def version():
     """Show CLI version"""
-    console.print("[bold cyan]ZeroDB Local CLI[/bold cyan] v1.0.0")
+    from config import __version__
+
+    console.print(f"[bold cyan]ZeroDB Local CLI[/bold cyan] v{__version__}")
 
 
 if __name__ == "__main__":

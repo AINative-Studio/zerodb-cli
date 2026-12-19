@@ -5,6 +5,17 @@ All notable changes to ZeroDB CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-19
+
+### Added
+- `zerodb doctor` and `zerodb doctor --json`: one self-check across API key validity, project reachability, local and hosted MCP server reachability and embeddings. Each failure carries a classified code and a suggested fix, so an agent can act on it without parsing prose (AINative-Studio/ZeroDB.AINative.Studio#733).
+
+### Fixed
+- Test collection no longer aborts on a single import error, and the failures it had hidden are fixed (#3, #4).
+- `click` is declared as a test dependency instead of relying on it arriving transitively (#6).
+- The staging environment points at a host that resolves (#2).
+- `zerodb version` reports the real package version instead of a hardcoded string.
+
 ## [1.0.0] - 2025-12-29
 
 ### Added

@@ -8,7 +8,7 @@ with open("README.md", "r", encoding="utf-8") as fh:
 
 setup(
     name="zerodb-cli",
-    version="1.0.0",
+    version="1.1.0",
     author="AINative Studio",
     author_email="hello@ainative.studio",
     description="ZeroDB Local CLI - Manage local ZeroDB environment and sync with cloud",
