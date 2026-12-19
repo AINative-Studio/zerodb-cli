@@ -14,12 +14,28 @@ fix string.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
 from typer.testing import CliRunner
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(text: str) -> str:
+    """Strip ANSI color codes Rich emits when CI forces color output.
+
+    CI (GitHub Actions) sets FORCE_COLOR, which makes Rich highlight option
+    names like `--json` with escape codes inserted between the two hyphens
+    (`-\x1b[0m\x1b[1;36m-json`) — splitting the literal substring so a plain
+    `"--json" in result.stdout` check fails even though the flag is right
+    there. A local run with no color rarely reproduces this, which is how it
+    first shipped passing locally and failing only in CI.
+    """
+    return _ANSI_RE.sub("", text)
 
 from commands.doctor import (
     CHECK_EMBEDDINGS,
@@ -701,10 +717,7 @@ class TestDoctorCli:
     def test_help_documents_the_json_flag(self, cli_runner):
         result = cli_runner.invoke(doctor_app, ["--help"])
         assert result.exit_code == 0
-        # Rich wraps the options table to the detected terminal width, which
-        # in CI can be narrow enough to break "--json" across a line —
-        # collapse whitespace so the assertion doesn't depend on terminal size.
-        assert "--json" in " ".join(result.stdout.split())
+        assert "--json" in _plain(result.stdout)
 
     def test_json_mode_emits_parseable_json_only(self, cli_runner):
         """The whole point of --json is that an agent can pipe it into a
@@ -834,6 +847,4 @@ class TestDoctorIsRegistered:
 
         result = cli_runner.invoke(root_app, ["doctor", "--help"])
         assert result.exit_code == 0
-        # See test_help_documents_the_json_flag: collapse whitespace so a
-        # CI-width-triggered line wrap inside "--json" can't fail this.
-        assert "--json" in " ".join(result.stdout.split())
+        assert "--json" in _plain(result.stdout)
