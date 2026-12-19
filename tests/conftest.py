@@ -46,6 +46,20 @@ def cli_runner():
 # any command module's own `Console()` construction. strip_ansi below stays
 # available as a defense-in-depth helper for the few tests that already
 # call it explicitly, and for any output path NO_COLOR doesn't reach.
+#
+# NO_COLOR alone is not enough: it removes colors but Rich still emits bold
+# and other style codes while FORCE_COLOR makes it treat CliRunner output as
+# a terminal (this split "1.1.0" in `zerodb version` output). And main.py
+# builds its Console at import, during collection, before any fixture runs.
+# So pytest_configure (below, in the Pytest Configuration section) calls
+# _plain_output_env() to clear FORCE_COLOR and set NO_COLOR before collection.
+def _plain_output_env():
+    import os
+
+    os.environ.pop("FORCE_COLOR", None)
+    os.environ["NO_COLOR"] = "1"
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _no_color_in_tests():
     import os
@@ -431,7 +445,8 @@ def mock_failed_sync_result():
 # ===== Pytest Configuration =====
 
 def pytest_configure(config):
-    """Configure pytest with custom markers"""
+    """Configure pytest with custom markers and plain (uncolored) output"""
+    _plain_output_env()
     config.addinivalue_line(
         "markers", "unit: Unit tests (fast, no external dependencies)"
     )
