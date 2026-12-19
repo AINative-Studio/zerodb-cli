@@ -5,6 +5,7 @@ Story #426: Extend CLI Test Suite
 """
 import pytest
 import json
+import re
 import tempfile
 import shutil
 from pathlib import Path
@@ -27,6 +28,45 @@ from config import CONFIG_DIR, CONFIG_FILE, CREDENTIALS_FILE
 def cli_runner():
     """Typer CLI test runner"""
     return CliRunner()
+
+
+# ===== Force no color for the whole test session =====
+#
+# Refs #9 — CI sets FORCE_COLOR, and under color Rich inserts an escape
+# sequence *inside* option names and other output (e.g. "--json" renders as
+# "-\x1b[0m\x1b[1;36m-json\x1b[0m"), so a plain `"--json" in result.stdout`
+# check fails in CI even though the flag is genuinely documented. This never
+# reproduced for whoever wrote these tests because a local run with no real
+# terminal attached doesn't set FORCE_COLOR, so the gap between "passes
+# locally" and "fails in CI" was invisible until CI actually ran them.
+#
+# Rich treats NO_COLOR as taking priority over FORCE_COLOR (confirmed:
+# FORCE_COLOR=1 NO_COLOR=1 still produces plain text), so setting it here
+# for the whole session suppresses the color CI turns on, with no change to
+# any command module's own `Console()` construction. strip_ansi below stays
+# available as a defense-in-depth helper for the few tests that already
+# call it explicitly, and for any output path NO_COLOR doesn't reach.
+@pytest.fixture(autouse=True, scope="session")
+def _no_color_in_tests():
+    import os
+
+    previous = os.environ.get("NO_COLOR")
+    os.environ["NO_COLOR"] = "1"
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("NO_COLOR", None)
+        else:
+            os.environ["NO_COLOR"] = previous
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI color/style escape codes from CliRunner output."""
+    return _ANSI_RE.sub("", text)
 
 
 # ===== Temporary Configuration =====
