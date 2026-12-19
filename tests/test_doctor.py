@@ -701,7 +701,10 @@ class TestDoctorCli:
     def test_help_documents_the_json_flag(self, cli_runner):
         result = cli_runner.invoke(doctor_app, ["--help"])
         assert result.exit_code == 0
-        assert "--json" in result.stdout
+        # Rich wraps the options table to the detected terminal width, which
+        # in CI can be narrow enough to break "--json" across a line —
+        # collapse whitespace so the assertion doesn't depend on terminal size.
+        assert "--json" in " ".join(result.stdout.split())
 
     def test_json_mode_emits_parseable_json_only(self, cli_runner):
         """The whole point of --json is that an agent can pipe it into a
@@ -831,4 +834,6 @@ class TestDoctorIsRegistered:
 
         result = cli_runner.invoke(root_app, ["doctor", "--help"])
         assert result.exit_code == 0
-        assert "--json" in result.stdout
+        # See test_help_documents_the_json_flag: collapse whitespace so a
+        # CI-width-triggered line wrap inside "--json" can't fail this.
+        assert "--json" in " ".join(result.stdout.split())
