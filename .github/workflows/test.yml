@@ -30,17 +30,16 @@ jobs:
           cache: pip
 
       - name: Install dependencies
+        # requirements-dev.txt (Refs #6) pulls in requirements.txt plus the
+        # test-only deps (click, pytest-asyncio, pytest-mock) that used to
+        # be inlined here. pytest itself is already pinned in
+        # requirements.txt — this file replaces the previous workaround of
+        # installing click/pytest/etc. directly in the workflow, which kept
+        # CI green but left the real declaration missing for anyone running
+        # `pip install -r requirements.txt` locally.
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          # click is imported directly by tests/test_sync_apply_enhanced.py
-          # (click.testing.CliRunner) but is not in requirements.txt. It happens
-          # to be installed locally as a transitive dependency of typer, which
-          # is why this passes on a dev machine and failed on a clean runner
-          # with "No module named 'click'" — another collection abort, exactly
-          # the fragility the gate below exists to catch. Declared explicitly
-          # rather than relied on transitively.
-          pip install click pytest pytest-asyncio pytest-mock
+          pip install -r requirements-dev.txt
 
       - name: Assert the suite actually collects tests
         # Runs BEFORE the suite so a collection abort is reported as its own
