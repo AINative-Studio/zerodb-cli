@@ -1,0 +1,11 @@
+# Test-only dependencies — not needed to run the CLI itself, only to run
+# the test suite. Refs #6: click is imported directly by
+# tests/test_sync_apply_enhanced.py (click.testing.CliRunner), and was
+# previously undeclared anywhere — it happened to resolve as a transitive
+# dependency of typer, which is why it worked on a dev machine with typer
+# already installed and failed with "No module named 'click'" on a clean
+# CI runner (the .github/workflows/test.yml workaround this file replaces).
+-r requirements.txt
+click
+pytest-asyncio
+pytest-mock
