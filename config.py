@@ -3,6 +3,10 @@ Configuration management for ZeroDB CLI
 
 Handles loading/saving of config, credentials, and environment settings.
 """
+
+# Single source for the CLI version shown by `zerodb version`; keep in step
+# with setup.py and __init__.py (tests/test_release_metadata.py enforces it).
+__version__ = "1.1.0"
 import json
 import os
 from pathlib import Path
